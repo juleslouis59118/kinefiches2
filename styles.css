@@ -51,7 +51,7 @@
 #program-list .comment-field{grid-column:1/-1}
 @media(max-width:550px){.circuit{padding:9px}.program-head{flex-wrap:wrap}.program-controls{margin-left:auto}}
 
-/* Prescription 9.6 */
+/* Prescription 9.7 */
 @media screen{
 .app-layout{display:block}
 .sidebar{width:100%;height:62px;flex-direction:row;align-items:center;gap:clamp(12px,3vw,54px);padding:0 22px;z-index:5;top:0;position:sticky;border:0;border-bottom:1px solid var(--line)}
@@ -69,13 +69,13 @@
 .workspace{display:grid;grid-template-columns:48.8% 51.2%;align-items:start;--ink:#2768a5}
 .workspace :is(.catalog,.selected){min-width:0;max-width:none;padding:0 clamp(12px,1.65vw,26px) 14px}
 .workspace .catalog{background:white;border-right:1px solid var(--line);position:sticky;top:62px;max-height:calc(100dvh - 62px);overflow:auto}
-.line,.pager,.foldbar,.searchbar,.row-top,.extras,.row-tools,.tile-label,.group-title,.rx-title{display:flex;align-items:center;gap:9px}
+.line,.catalog-total,.foldbar,.searchbar,.row-top,.extras,.row-tools,.tile-label,.group-title,.rx-title{display:flex;align-items:center;gap:9px}
 .line{height:66px}
 .line h2{color:var(--navy);font-size:21px;margin:0;letter-spacing:-.03em}
-.line .pill:first-of-type,.pager button:first-of-type,.foldbar button:nth-child(2),.extras label{margin-left:auto}
+.line .pill:first-of-type,.foldbar button:nth-child(2),.extras label{margin-left:auto}
 .extras label{margin:0 auto 0 0;flex-direction:row;align-items:center;font-weight:500;white-space:nowrap}
 .extras input{width:15px;height:15px;accent-color:var(--blue)}
-#program-count,.pager{color:var(--muted);font-size:12px}
+#program-count,.catalog-total{color:var(--muted);font-size:12px}
 .workspace button:not(.btn),.mobile-switch button{border:0;background:none;color:var(--ink);font-weight:600;font-size:13px;padding:4px}
 .workspace button:disabled{opacity:.42;cursor:default}
 .workspace button:hover:not(:disabled,.btn){color:var(--navy);background-color:#e5f1fc}
@@ -100,7 +100,7 @@
 .tile-label small{max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid var(--line);border-radius:16px;background:var(--pale);padding:4px 8px;font-size:11px;flex-shrink:0}
 .workspace .tile .add{margin:0 4px;padding:8px;background:var(--tint);border-radius:22px}
 .workspace .used .add{background:#eaf8f3;color:#187e69}
-.pager,.foldbar{padding:10px 0;flex-wrap:wrap}
+.catalog-total,.foldbar{padding:10px 0;flex-wrap:wrap}
 #tile-body img{display:block;max-height:45vh;max-width:100%;margin:0 auto 12px}
 #tile-body p{white-space:pre-wrap;overflow-wrap:anywhere}
 #program-list,.rounds{display:grid;gap:5px;grid-template-columns:minmax(0,1fr)}
@@ -179,4 +179,19 @@
  .mobile-switch{position:sticky;top:76px;z-index:3}
  .workspace .catalog,.workspace .selected{scroll-margin-top:135px}
  .workspace #exercise-search,.workspace #cancel-replace,.workspace #destination{scroll-margin-top:140px}
+}
+
+@media screen and (min-width:941px){
+ .workspace .catalog{height:calc(100vh - 62px);height:calc(100dvh - 62px);display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
+ .workspace .catalog>*{flex-shrink:0}
+ .workspace #exercise-grid{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-gutter:stable;grid-auto-rows:max(172px, calc(50% - 6px));align-content:start;padding-right:4px}
+ .workspace .tile .photo{height:auto;min-height:0;flex:1 1 0;position:relative}
+ .workspace .tile .photo img{position:absolute;inset:0}
+ .workspace .tile-label{flex:0 0 45px}
+ .workspace #exercise-grid:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+ .workspace .catalog-total{padding:8px 0}
+}
+@media screen and (min-width:941px) and (max-height:480px){
+ .workspace .catalog{position:static;height:auto;max-height:none;overflow:visible}
+ .workspace #exercise-grid{overflow:visible;grid-auto-rows:190px}
 }

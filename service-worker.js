@@ -1,6 +1,6 @@
-const CACHE_NAME = 'kinefiches-v9.6-20261226';
+const CACHE_NAME = 'kinefiches-v9.7-20261226';
 const APP_SHELL = [
-  './', './index.html', './styles.css?v=96', './pdf-export.js', './app.js?v=96', './manifest.webmanifest',
+  './', './index.html', './styles.css?v=97', './pdf-export.js', './app.js?v=97', './manifest.webmanifest',
   './assets/icon.svg','./assets/icon-192.png','./assets/icon-512.png','./assets/icon-apple.png',
   './assets/rowing_a.jpg','./assets/rowing_b.jpg',
   './assets/curl_a.jpg','./assets/curl_b.jpg',
