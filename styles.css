@@ -35,3 +35,18 @@
 @media(max-width:600px){
  .exercise-card .exercise-pair,.library-card .exercise-pair{grid-template-columns:1fr;grid-template-rows:repeat(2,minmax(0,1fr));height:clamp(170px,48vw,248px)}
 }
+
+.builder{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.destination{background:var(--tint);padding:12px;border-radius:12px;margin-bottom:12px}
+.circuit{border:1px solid #aacbef;border-left:4px solid var(--blue);background:var(--tint);padding:13px;border-radius:14px;min-width:0}
+.circuit>.parameter-grid{margin-bottom:14px}
+.circuit .program-card{margin-bottom:10px}
+.circuit .program-head{flex-wrap:wrap}
+.grip{cursor:grab;color:var(--blue);font-size:20px;user-select:none}
+.program-head>div:nth-child(3){flex:1;min-width:80px;overflow-wrap:anywhere}
+.program-card,.program-list>*{min-width:0}
+.place{margin:0 0 12px;font-size:.8rem}
+.place select{padding:7px}
+.drop-target{outline:2px dashed var(--blue);outline-offset:1px}
+#program-list .comment-field{grid-column:1/-1}
+@media(max-width:550px){.circuit{padding:9px}.program-head{flex-wrap:wrap}.program-controls{margin-left:auto}}

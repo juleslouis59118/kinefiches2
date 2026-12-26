@@ -10,7 +10,7 @@ const SEED=[
 ].map(ex=>({...ex,defaults:{sets:'3',mode:'reps',reps:'10',duration:'',rest:'',load:'',rir:'',rpe:'',frequency:''}}));
 const DEFINITION_SEED=[{"id": "rir", "title": "RIR — Répétitions en réserve", "text": "Nombre de répétitions supplémentaires que vous estimez pouvoir faire en gardant une bonne technique. Exemple : RIR 2 = arrêter la série en pouvant encore faire environ 2 répétitions."}, {"id": "rpe", "title": "RPE — Effort ressenti (0 à 10)", "text": "Notez la difficulté de l’effort de 0 (aucun effort) à 10 (effort maximal). Cette note concerne l’effort, pas la douleur. Exemple : RPE 7/10 = un effort ressenti comme difficile."}, {"id": "rest", "title": "Temps de repos", "text": "Temps de récupération entre deux séries ou deux exercices, selon la consigne. Exemple : repos 60 s = attendre une minute avant de recommencer."}, {"id": "circuit", "title": "Circuit", "text": "Enchaînement de plusieurs exercices dans l’ordre indiqué, avec les pauses prévues. Un tour correspond à l’ensemble des exercices. Exemple : faire A, puis B, puis C ; répéter ce tour 3 fois."}, {"id": "intensity", "title": "Intensité", "text": "Niveau de difficulté de l’exercice, précisé par la charge ou l’effort demandé. Exemple : une consigne RPE 6/10 indique l’effort à viser, pas un poids en kilogrammes."}, {"id": "sets", "title": "Série", "text": "Groupe de répétitions réalisées avant une pause. Exemple : 3 séries de 10 = faire 10 répétitions, se reposer, puis recommencer deux fois."}, {"id": "reps", "title": "Répétition", "text": "Réalisation complète d’un mouvement, avec retour à la position de départ. Exemple : se lever d’une chaise puis se rasseoir compte pour une répétition."}, {"id": "tempo", "title": "Tempo", "text": "Vitesse à respecter pendant les différentes phases du mouvement. Exemple : descendre en 3 secondes, puis remonter en 1 seconde."}, {"id": "hold", "title": "Maintien isométrique", "text": "Contraction musculaire en maintenant une position sans mouvement visible. Exemple : garder la position de la chaise au mur pendant 20 secondes."}];
 const NOTE_LIMIT=10000;
-const DEFAULT_STATE=()=>({textParams:true,library:structuredClone(SEED),program:[],templates:[],definitions:structuredClone(DEFINITION_SEED),general:{note:''}});
+const DEFAULT_STATE=()=>({circuits:true,textParams:true,library:structuredClone(SEED),program:[],templates:[],definitions:structuredClone(DEFINITION_SEED),general:{note:''}});
 let state=DEFAULT_STATE(),db=null,storageReady=true,editId=null,editStages=[],timer=null,toastTimer=null;
 const $=id=>document.getElementById(id);
 function esc(v=''){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
@@ -20,12 +20,11 @@ function announce(msg){const t=$('toast');t.textContent=msg;t.classList.add('sho
 function saved(msg){$('save-status').textContent=msg;}
 function isoDate(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
 function findExercise(id){return state.library.find(x=>x.id===id);}
-function findItem(id){return state.program.find(x=>x.id===id);}
-function blankParams(){return {sets:'',mode:'reps',reps:'',duration:'',rest:'',load:'',rir:'',rpe:'',frequency:''};}
+function blankParams(){return {sets:'',mode:'reps',reps:'',duration:'',rest:'',load:'',rir:'',rpe:'',frequency:'',rounds:'',between:'',roundRest:'',hold:'',tempo:'',side:''};}
 function cleanParams(input){const p=blankParams();for(const k of Object.keys(p)){if(typeof input?.[k]==='number'||typeof input?.[k]==='string')p[k]=String(input[k]).slice(0,100);}p.mode=p.mode==='duration'?'duration':'reps';return p;}
 function cleanExercise(v){if(!v||typeof v!=='object'||!String(v.name||'').trim())return null;return {id:String(v.id||uid()).slice(0,120),name:String(v.name).slice(0,120),category:String(v.category||'Autre').slice(0,60),instructions:String(v.instructions||'').slice(0,2500),defaults:cleanParams(v.defaults),images:Array.isArray(v.images)?v.images.slice(0,20).filter(x=>x&&typeof x.src==='string'&&x.src===safeImage(x.src)).map(x=>({src:x.src,label:String(x.label||'').slice(0,120)})):[]};}
 function cleanItem(v,ids){if(!v||!ids.has(String(v.exerciseId)))return null;return {id:uid(),exerciseId:String(v.exerciseId),params:cleanParams(v.params),notes:String(v.notes||'').slice(0,1400)};}
-function cleanTemplate(v,ids){if(!v||!String(v.name||'').trim()||!Array.isArray(v.program))return null;return {id:String(v.id||uid()).slice(0,120),name:String(v.name).slice(0,90),kind:v.kind==='model'?'model':'program',program:v.program.slice(0,100).map(x=>cleanItem(x,ids)).filter(Boolean),general:{note:String(v.general?.note||'').slice(0,NOTE_LIMIT)}};}
+function cleanTemplate(v,ids){if(!v||!String(v.name||'').trim()||!Array.isArray(v.program))return null;return {id:String(v.id||uid()).slice(0,120),name:String(v.name).slice(0,90),kind:v.kind==='model'?'model':'program',program:v.program.slice(0,200).map(x=>cleanBlock(x,ids)).filter(Boolean),general:{note:String(v.general?.note||'').slice(0,NOTE_LIMIT)}};}
 const PREVIOUS_EXERCISES={
  row:{name:'Rowing unilatéral avec haltère',instructions:'Placez une main sur une chaise stable et inclinez le buste. Avec l’autre main, tirez l’haltère vers la hanche en ramenant le coude en arrière, sans hausser l’épaule. Redescendez lentement. Faites toutes les répétitions d’un côté avant de changer de bras.'},
  rdl:{instructions:'Tenez un haltère dans chaque main. Gardez les genoux légèrement fléchis, reculez les hanches et descendez les haltères le long des jambes, dos stable. Remontez en contractant les fessiers et en revenant en position debout.'},
@@ -38,7 +37,11 @@ function updateDefaultNamesAndInstructions(library){
  }
  return library;
 }
-function normalize(raw){raw=structuredClone(raw||{});if(!raw.textParams){const addUnits=p=>{if(!p)return;for(const k of ['rest','duration'])if(/^\d+(?:[.,]\d+)?$/.test(String(p[k]??'')))p[k]=String(p[k])+' s';};(raw.library||[]).forEach(e=>addUnits(e.defaults));(raw.program||[]).forEach(e=>addUnits(e.params));(raw.templates||[]).forEach(t=>(t.program||[]).forEach(e=>addUnits(e.params)));}const base=DEFAULT_STATE();const library=Array.isArray(raw?.library)?raw.library.slice(0,500).map(cleanExercise).filter(Boolean):base.library;updateDefaultNamesAndInstructions(library);const ids=new Set(library.map(x=>x.id));const program=Array.isArray(raw?.program)?raw.program.slice(0,100).map(x=>cleanItem(x,ids)).filter(Boolean):[];const templates=Array.isArray(raw?.templates)?raw.templates.slice(0,200).map(x=>cleanTemplate(x,ids)).filter(Boolean):[];let note=String(raw?.general?.note||'').slice(0,NOTE_LIMIT);const freq=String(raw?.general?.frequency||'').trim();if(freq&&!note.includes(freq))note=(freq?'Fréquence : '+freq+(note?'\n':''):'')+note;return {textParams:true,library,program,templates,definitions:Array.isArray(raw.definitions)?raw.definitions.slice(0,200).map(cleanDefinition).filter(Boolean):base.definitions,general:{note},editingId:templates.some(t=>t.id===raw?.editingId)?raw.editingId:null};}
+function normalize(raw){raw=structuredClone(raw||{});if(!raw.circuits){
+ for(const x of [raw.program,...(raw.templates||[]).map(t=>t.program)].flat()){
+  if(x?.params) x.params[x.params.mode==='duration'?'reps':'duration']='';
+ }
+}if(!raw.textParams){const addUnits=p=>{if(!p)return;for(const k of ['rest','duration'])if(/^\d+(?:[.,]\d+)?$/.test(String(p[k]??'')))p[k]=String(p[k])+' s';};(raw.library||[]).forEach(e=>addUnits(e.defaults));(raw.program||[]).forEach(e=>addUnits(e.params));(raw.templates||[]).forEach(t=>(t.program||[]).forEach(e=>addUnits(e.params)));}const base=DEFAULT_STATE();const library=Array.isArray(raw?.library)?raw.library.slice(0,500).map(cleanExercise).filter(Boolean):base.library;updateDefaultNamesAndInstructions(library);const ids=new Set(library.map(x=>x.id));const program=Array.isArray(raw?.program)?raw.program.slice(0,200).map(x=>cleanBlock(x,ids)).filter(Boolean):[];const templates=Array.isArray(raw?.templates)?raw.templates.slice(0,200).map(x=>cleanTemplate(x,ids)).filter(Boolean):[];let note=String(raw?.general?.note||'').slice(0,NOTE_LIMIT);const freq=String(raw?.general?.frequency||'').trim();if(freq&&!note.includes(freq))note=(freq?'Fréquence : '+freq+(note?'\n':''):'')+note;return {circuits:true,textParams:true,library,program,templates,definitions:Array.isArray(raw.definitions)?raw.definitions.slice(0,200).map(cleanDefinition).filter(Boolean):base.definitions,general:{note},editingId:templates.some(t=>t.id===raw?.editingId)?raw.editingId:null};}
 function newItem(ex){const params=blankParams();return {id:uid(),exerciseId:ex.id,params,notes:''};}
 function openDB(){return new Promise((resolve,reject)=>{if(!window.indexedDB)return reject(Error('IndexedDB absent'));const req=indexedDB.open('kinefiches-jules-louis',1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('settings'))req.result.createObjectStore('settings');};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
 function dbGet(){return new Promise((resolve,reject)=>{const req=db.transaction('settings','readonly').objectStore('settings').get('content');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
@@ -56,11 +59,116 @@ function cardImages(ex){
 }
 function renderCatalog(){const search=$('exercise-search').value.trim().toLocaleLowerCase('fr'),cat=$('category-filter').value;const visible=state.library.filter(ex=>(cat==='all'||ex.category===cat)&&[ex.name,ex.category,ex.instructions].join(' ').toLocaleLowerCase('fr').includes(search));$('library-count').textContent=state.library.length+' exercice'+(state.library.length>1?'s':'');$('exercise-grid').innerHTML=visible.length?visible.map(ex=>`<article class="exercise-card">${cardImages(ex)}<div class="exercise-card-content"><span class="eyebrow">${esc(ex.category)}</span><h3>${esc(ex.name)}</h3><p>${esc(ex.instructions||'Consigne à compléter.')}</p><button type="button" class="btn btn-outline" data-add="${esc(ex.id)}">+ Ajouter</button></div></article>`).join(''):'<div class="empty"><h3>Aucun exercice trouvé</h3><p>Change la recherche ou ajoute un exercice dans la bibliothèque.</p></div>';}
 function paramInput(item,k,label,opts={}){const v=item.params[k]??'';return `<label>${esc(label)}<input data-param="${k}" data-item="${esc(item.id)}" type="text" maxlength="100" value="${esc(v)}"></label>`;}
-function renderProgram(){renderEditing();const n=state.program.length;$('program-count').textContent=n+' exercice'+(n!==1?'s':'');$('program-list').innerHTML=n?state.program.map((item,i)=>{const ex=findExercise(item.exerciseId);if(!ex)return '';const mode=item.params.mode==='duration'?'duration':'reps';return `<article class="program-card"><div class="program-head"><span class="program-number">${i+1}</span><div><h3>${esc(ex.name)}</h3><small>${esc(ex.category)}</small></div><div class="program-controls"><button type="button" class="icon-button" ${i===0?'disabled':''} title="Monter" aria-label="Monter cet exercice" data-move="up" data-item="${esc(item.id)}">↑</button><button type="button" class="icon-button" ${i===n-1?'disabled':''} title="Descendre" aria-label="Descendre cet exercice" data-move="down" data-item="${esc(item.id)}">↓</button><button type="button" class="icon-button" title="Retirer" aria-label="Retirer" data-remove="${esc(item.id)}">×</button></div></div><div class="parameter-grid"><div class="mode-row"><span>Type</span><div class="segments"><button type="button" class="${mode==='reps'?'active':''}" data-mode="reps" data-item="${esc(item.id)}">Répétitions</button><button type="button" class="${mode==='duration'?'active':''}" data-mode="duration" data-item="${esc(item.id)}">Durée</button></div></div>${paramInput(item,'sets','Séries',{numeric:true})}${mode==='duration'?paramInput(item,'duration','Durée',{numeric:true}):paramInput(item,'reps','Répétitions',{numeric:true})}${paramInput(item,'rest','Repos',{numeric:true})}${paramInput(item,'rir','RIR',{numeric:true})}${paramInput(item,'rpe','RPE (0–10)')}${paramInput(item,'load','Charge',{})}<label class="comment-field">Commentaire — facultatif<textarea data-note="${esc(item.id)}" rows="2" maxlength="1400">${esc(item.notes)}</textarea></label></div></article>`;}).join(''):'<div class="empty"><h3>Aucun exercice sélectionné</h3><p>Choisis un exercice dans la bibliothèque pour commencer.</p></div>';}
+const exercises=program=>program.flatMap(x=>x.items||[x]);
+function cleanBlock(v,ids){
+ if(v?.type!=='circuit')return cleanItem(v,ids);
+ return {type:'circuit',id:uid(),params:cleanParams(v.params),notes:String(v.notes||'').slice(0,600),
+ items:Array.isArray(v.items)?v.items.slice(0,100).map(x=>cleanItem(x,ids)).filter(Boolean):[]};
+}
+function withoutExercise(program,id){
+ return program.flatMap(x=>x.items?[{...x,items:x.items.filter(it=>it.exerciseId!==id)}]:x.exerciseId===id?[]:[x]);
+}
+function locate(id){
+ for(const list of [state.program,...state.program.filter(x=>x.items).map(x=>x.items)]){
+  const index=list.findIndex(x=>x.id===id);
+  if(index>=0)return {list,index,item:list[index]};
+ }
+}
+function findItem(id){return locate(id)?.item}
+function changed(){renderProgram();persist()}
+function moveBlock(id,to,index){
+ const from=locate(id);
+ if(!from||!to||(from.item.items&&to!==state.program))return;
+ from.list.splice(from.index,1);
+ to.splice(index??to.length,0,from.item);
+ changed();
+}
+function pick(id){
+ $('destination').value=id;
+ $('exercise-search').focus();
+ $('destination').scrollIntoView({block:'center'});
+}
+function builderClick(d){
+ if(d.circuit!==undefined){
+  if(state.program.length>=100)return announce('Limite de 100 éléments sur la fiche.');
+  const group={type:'circuit',id:uid(),params:blankParams(),notes:'',items:[]};
+  state.program.push(group);changed();$('destination').value=group.id;
+  $('program-list').lastElementChild.scrollIntoView({block:'nearest'});
+ }else if(d.pick!==undefined)pick(d.pick);
+ else if(d.add){
+  const ex=findExercise(d.add),group=findItem($('destination').value);
+  if(!ex)return;
+  if(exercises(state.program).length>=100||(!group&&state.program.length>=100))return announce('Limite de la fiche atteinte.');
+  (group?.items||state.program).push(newItem(ex));changed();
+  announce('Exercice ajouté · '+$('destination').selectedOptions[0].textContent);
+ }else if(d.remove){
+  const {list,index,item}=locate(d.remove);
+  if(item.items?.length&&!confirm('Dissocier ce circuit ? Ses exercices resteront sur la fiche.'))return;
+  list.splice(index,1,...(item.items||[]));changed();
+ }else if(d.move){
+  const {list,index}=locate(d.item);
+  moveBlock(d.item,list,index+(d.move==='up'?-1:1));
+ }else return false;
+ return true;
+}
+function bindBuilder(){
+ const root=$('program-list');
+ root.addEventListener('change',e=>{
+  if(e.target.dataset.place)moveBlock(e.target.dataset.place,findItem(e.target.value)?.items||state.program);
+ });
+ let drag,over;
+ function reset(){over?.classList.remove('drop-target');over=null}
+ root.addEventListener('dragstart',e=>{
+  const handle=e.target.closest('.grip');if(!handle)return;
+  drag=handle.closest('[data-block]').dataset.block;e.dataTransfer.setData('text/plain',drag);
+ });
+ root.addEventListener('dragend',()=>{reset();drag=null});
+ root.addEventListener('dragover',e=>{
+  if(!drag)return;
+  e.preventDefault();reset();
+  over=e.target.closest(findItem(drag)?.items?'.program-list > [data-block]':'[data-block]');
+  if(over&&over.dataset.block!==drag)over.classList.add('drop-target');
+ });
+ root.addEventListener('drop',e=>{
+  if(!drag)return;
+  e.preventDefault();const id=drag,target=over;drag=null;reset();
+  if(!target||target.dataset.block===id)return;
+  const dest=locate(target.dataset.block);
+  if(dest.item.items&&!findItem(id).items)return moveBlock(id,dest.item.items);
+  const rect=target.getBoundingClientRect(),from=locate(id);
+  let index=dest.index+Number(e.clientY>rect.top+rect.height/2);
+  if(from.list===dest.list&&from.index<index)index--;
+  moveBlock(id,dest.list,index);
+ });
+}
+function renderProgram(){
+ renderEditing();
+ const groups=state.program.filter(x=>x.items),n=exercises(state.program).length;
+ $('program-count').textContent=n+' exercice'+(n!==1?'s':'');
+ const options=id=>'<option value="">Hors circuit</option>'+groups.map((g,i)=>`<option value="${g.id}" ${g.id===id?'selected':''}>Circuit ${i+1}</option>`).join('');
+ $('destination').innerHTML=options($('destination').value);
+ function card(item,i,list,parent){
+  const id=item.id,group=!!item.items,ex=findExercise(item.exerciseId);
+  const fields=group?[['rounds','Tours'],['between','Repos entre exercices'],['roundRest','Repos entre tours']]:
+    [['sets','Séries'],['reps','Répétitions'],['load','Charge (ex. 8 kg)'],['duration','Durée d’effort'],['hold','Maintien'],['rest','Repos spécifique'],['tempo','Tempo'],['side','Côté'],['rir','RIR'],['rpe','RPE (0–10)']];
+  return `<article data-block="${id}" class="${group?'circuit':'program-card'}">
+  <div class="program-head"><span class="grip" draggable="true" title="Glisser pour déplacer">⠿</span><span class="program-number">${i+1}</span>
+  <div><h3>${group?'Circuit '+(groups.indexOf(item)+1):esc(ex?.name)}</h3><small>${group?item.items.length+' exercice(s)':esc(ex?.category)}</small></div>
+  <div class="program-controls"><button class="icon-button" title="Monter" data-move="up" data-item="${id}" ${i?'':'disabled'}>↑</button>
+  <button class="icon-button" title="Descendre" data-move="down" data-item="${id}" ${i===list.length-1?'disabled':''}>↓</button>
+  <button class="icon-button" title="${group?'Dissocier le circuit':'Retirer'}" data-remove="${id}">×</button></div></div>
+  ${!group&&groups.length?`<label class="place">Emplacement<select data-place="${id}">${options(parent)}</select></label>`:''}
+  <div class="parameter-grid">${fields.map(f=>paramInput(item,...f)).join('')}
+  <label class="comment-field">${group?'Consignes du circuit':'Consignes personnalisées'}<textarea data-note="${id}" rows="2" maxlength="${group?600:1400}">${esc(item.notes)}</textarea></label></div>
+  ${group?item.items.map((it,j,a)=>card(it,j,a,id)).join('')+`<button class="btn btn-outline" data-pick="${id}">+ Ajouter à ce circuit</button>`:''}</article>`;
+ }
+ $('program-list').innerHTML=state.program.map((x,i,a)=>card(x,i,a)).join('')||'<div class="empty">Choisis un exercice dans la bibliothèque pour commencer.</div>';
+}
+
 function searchText(value){return String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr').replace(/[’']/g,' ');}
 function matchesSearch(text,query){const hay=searchText(text);return searchText(query).trim().split(/\s+/).filter(Boolean).every(word=>hay.includes(word));}
 function renderLibrary(){const visible=state.library.filter(ex=>matchesSearch([ex.name,ex.category,ex.instructions].join(' '),$('library-search').value));$('library-search-count').textContent=visible.length+' exercice(s) trouvé(s)';$('library-grid').innerHTML=visible.length?visible.map(ex=>`<article class="panel library-card">${cardImages(ex)}<div class="library-body"><span class="eyebrow">${esc(ex.category)} · ${ex.images.length} image${ex.images.length>1?'s':''}</span><h2>${esc(ex.name)}</h2><p>${esc(ex.instructions||'Pas encore de consigne.')}</p><div class="library-actions"><button type="button" class="btn btn-outline" data-edit="${esc(ex.id)}">Modifier</button><button type="button" class="btn btn-danger" data-delete="${esc(ex.id)}">Supprimer</button></div></div></article>`).join(''):'<div class="empty"><h3>Aucun exercice trouvé</h3><p>Modifie la recherche ou crée un nouvel exercice.</p></div>';}
-function renderTemplates(){const visible=state.templates.filter(t=>($('template-kind-filter').value==='all'||(t.kind||'program')===$('template-kind-filter').value)&&matchesSearch([t.name,t.general?.note,...t.program.map(p=>findExercise(p.exerciseId)?.name||'')].join(' '),$('template-search').value));$('template-search-count').textContent=visible.length+' programme(s) trouvé(s)';$('template-grid').innerHTML=visible.length?visible.map(t=>`<article class="panel template-card"><div class="template-header"><h2>${esc(t.name)}</h2><span class="count">${t.kind==='model'?'Modèle':'Programme'}</span><span class="count">${t.program.length} exercice${t.program.length>1?'s':''}</span></div><p>${t.program.slice(0,4).map(p=>esc(findExercise(p.exerciseId)?.name||'Exercice supprimé')).join(' · ')}${t.program.length>4?'…':''}</p><div class="template-actions"><button type="button" class="btn btn-outline" data-template-preview="${esc(t.id)}">Aperçu</button><button type="button" class="btn btn-outline" data-template-pdf="${esc(t.id)}">Télécharger le PDF</button><button type="button" class="btn btn-outline" data-template-share="${esc(t.id)}">Partager le PDF</button><button type="button" class="btn btn-primary" data-template-load="${esc(t.id)}">Utiliser une copie</button><button type="button" class="btn btn-outline" data-template-edit="${esc(t.id)}">Modifier</button><button type="button" class="btn btn-outline" data-template-duplicate="${esc(t.id)}">Dupliquer</button><button type="button" class="btn btn-quiet" data-template-rename="${esc(t.id)}">Renommer</button><button type="button" class="btn btn-danger" data-template-delete="${esc(t.id)}">Supprimer</button></div></article>`).join(''):'<div class="empty"><h3>Aucun programme trouvé</h3><p>Modifie la recherche ou enregistre un programme depuis Prescription.</p></div>';}
+function renderTemplates(){const visible=state.templates.filter(t=>($('template-kind-filter').value==='all'||(t.kind||'program')===$('template-kind-filter').value)&&matchesSearch([t.name,t.general?.note,...exercises(t.program).map(p=>findExercise(p.exerciseId)?.name||'')].join(' '),$('template-search').value));$('template-search-count').textContent=visible.length+' programme(s) trouvé(s)';$('template-grid').innerHTML=visible.length?visible.map(t=>`<article class="panel template-card"><div class="template-header"><h2>${esc(t.name)}</h2><span class="count">${t.kind==='model'?'Modèle':'Programme'}</span><span class="count">${exercises(t.program).length} exercice${exercises(t.program).length>1?'s':''}</span></div><p>${exercises(t.program).slice(0,4).map(p=>esc(findExercise(p.exerciseId)?.name||'Exercice supprimé')).join(' · ')}${exercises(t.program).length>4?'…':''}</p><div class="template-actions"><button type="button" class="btn btn-outline" data-template-preview="${esc(t.id)}">Aperçu</button><button type="button" class="btn btn-outline" data-template-pdf="${esc(t.id)}">Télécharger le PDF</button><button type="button" class="btn btn-outline" data-template-share="${esc(t.id)}">Partager le PDF</button><button type="button" class="btn btn-primary" data-template-load="${esc(t.id)}">Utiliser une copie</button><button type="button" class="btn btn-outline" data-template-edit="${esc(t.id)}">Modifier</button><button type="button" class="btn btn-outline" data-template-duplicate="${esc(t.id)}">Dupliquer</button><button type="button" class="btn btn-quiet" data-template-rename="${esc(t.id)}">Renommer</button><button type="button" class="btn btn-danger" data-template-delete="${esc(t.id)}">Supprimer</button></div></article>`).join(''):'<div class="empty"><h3>Aucun programme trouvé</h3><p>Modifie la recherche ou enregistre un programme depuis Prescription.</p></div>';}
 function refresh(){renderFilters();renderCatalog();renderProgram();renderLibrary();renderTemplates();renderDefinitions();}
 function view(name){document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+name));document.querySelectorAll('[data-nav]').forEach(n=>n.classList.toggle('active',n.dataset.nav===name));$('topbar-title').textContent=({prescription:'Prescription d’exercices',templates:'Mes programmes',library:'Bibliothèque',definitions:'Définitions',backup:'Sauvegardes',help:'Mode d’emploi'})[name]||'KinéFiches';window.scrollTo(0,0);}
 function openExercise(id){const ex=id?findExercise(id):null;editId=ex?.id||null;editStages=ex?ex.images.map(x=>({...x})):[];$('editor-title').textContent=ex?'Modifier un exercice':'Ajouter un exercice';$('edit-name').value=ex?.name||'';$('edit-category').value=ex?.category||'';$('edit-instructions').value=ex?.instructions||'';$('edit-sets').value=ex?.defaults?.sets??'3';$('edit-reps').value=ex?.defaults?.reps??'10';$('edit-rest').value=ex?.defaults?.rest??'';$('edit-image-input').value='';renderStages();$('editor-dialog').showModal();}
@@ -74,28 +182,28 @@ function renderEditing(){
  $('save-copy').textContent=t?'Enregistrer une copie':'Enregistrer ce programme';
 }
 function openTemplateSave(kind='program'){
- if(!state.program.length){announce('Ajoute au moins un exercice.');return;}
+ if(!exercises(state.program).length){announce('Ajoute au moins un exercice.');return;}
  const t=state.templates.find(t=>t.id===state.editingId);
  $('template-name').value=t?t.name+' — copie':'';
  $('save-kind').value=kind;
  $('template-dialog').showModal();$('template-name').focus();
 }
 function saveTemplate(e){
- e.preventDefault();const name=$('template-name').value.trim();if(!name||!state.program.length)return;
+ e.preventDefault();const name=$('template-name').value.trim();if(!name||!exercises(state.program).length)return;
  const t={id:uid(),name,kind:$('save-kind').value==='model'?'model':'program',program:structuredClone(state.program),general:{note:$('general-note').value}};
  state.templates.push(t);state.editingId=t.id;
  $('template-dialog').close();renderTemplates();renderEditing();persist();announce(t.kind==='model'?'Modèle enregistré.':'Programme enregistré.');
 }
 function saveChanges(){
  const t=state.templates.find(t=>t.id===state.editingId);if(!t)return;
- if(!state.program.length){announce('Ajoute au moins un exercice avant d’enregistrer.');return;}
+ if(!exercises(state.program).length){announce('Ajoute au moins un exercice avant d’enregistrer.');return;}
  t.program=structuredClone(state.program);t.general={note:$('general-note').value};
  renderTemplates();persist();announce('Modifications enregistrées.');
 }
 function loadSaved(id,editing=false){
  const t=state.templates.find(t=>t.id===id);if(!t)return;
  if(state.program.length&&!confirm('Remplacer la fiche en cours ? Les programmes enregistrés restent conservés.'))return;
- state.program=t.program.filter(x=>findExercise(x.exerciseId)).map(x=>({...structuredClone(x),id:uid()}));
+ state.program=t.program.map(x=>cleanBlock(x,new Set(state.library.map(e=>e.id)))).filter(Boolean);
  state.general={note:t.general?.note||''};state.editingId=editing?t.id:null;
  $('general-note').value=state.general.note;renderProgram();persist();view('prescription');
  announce(editing?'Modifie la fiche puis appuie sur « Enregistrer les modifications ».':'Copie chargée : l’original reste conservé.');
@@ -107,11 +215,11 @@ function duplicateSaved(id,model=false){
  const copy=structuredClone(t);copy.id=uid();copy.name=name.trim().slice(0,90);copy.kind=model?'model':(t.kind||'program');copy.program.forEach(x=>x.id=uid());
  state.templates.push(copy);$('template-kind-filter').value='all';$('template-search').value='';renderTemplates();persist();announce(model?'Modèle créé.':'Programme dupliqué.');
 }
-function printHtml(){if(!state.program.length){announce('Ajoute au moins un exercice avant de créer le PDF.');view('prescription');return '';}const note=$('general-note').value.trim();const list=state.program.map(item=>{const ex=findExercise(item.exerciseId);if(!ex)return '';const p=item.params;const row=[['Séries',p.sets],p.mode==='duration'?['Durée',p.duration||'']:['Répétitions',p.reps],['Repos',p.rest||''],['RIR',p.rir],['RPE (0–10)',p.rpe],['Charge',p.load]].filter(([_,v])=>v!==''&&v!==null&&v!==undefined&&String(v).trim()!=='');const params=row.length?`<div class="print-params" style="grid-template-columns:repeat(${row.length},minmax(0,1fr))">${row.map(([label,v])=>`<div class="print-param"><div class="print-param-label">${esc(label)}</div><div class="print-param-value">${esc(v)}</div></div>`).join('')}</div>`:'';const images=ex.images?.length?`<div class="print-photos">${ex.images.map(im=>`<figure class="print-photo"><img src="${safeImage(im.src)}" alt="${esc(im.label)}"></figure>`).join('')}</div>`:'';return `<article class="print-exercise"><div class="print-photos-wrap">${images}</div><div class="print-content"><div class="print-ex-title">${esc(ex.name)}</div>${ex.instructions?`<p class="print-instructions">${esc(ex.instructions)}</p>`:''}${params}${item.notes?.trim()?`<div class="print-comment"><strong>Commentaire :</strong> ${esc(item.notes.trim())}</div>`:''}</div></article>`;}).join('');return `<div class="print-sheet-header"><div class="print-sheet-title">Programme d’exercices</div></div>${note?`<div class="print-recommendation"><strong>Recommandation :</strong> ${esc(note)}</div>`:''}${list}<footer class="print-footer">Exercices prescrits par Jules Louis</footer>`;}
+
 let makingPdf=false;
 async function printProgram(){
  if(makingPdf)return;
- if(!state.program.length){announce('Ajoute au moins un exercice avant de créer le PDF.');view('prescription');return;}
+ if(!exercises(state.program).length){announce('Ajoute au moins un exercice avant de créer le PDF.');view('prescription');return;}
  makingPdf=true;
  const buttons=[...document.querySelectorAll('[data-action="print"]')];
  buttons.forEach(b=>{b.disabled=true;b.textContent='Création du PDF…';});
@@ -124,7 +232,7 @@ async function printProgram(){
 let previewResult=null,previewRequest=0;
 function closePreview(){previewRequest++;$('preview-dialog').close();$('preview-pages').replaceChildren();previewResult=null;}
 function previewCurrent(){
- if(!state.program.length){announce('Ajoute un exercice pour voir l’aperçu.');return;}
+ if(!exercises(state.program).length){announce('Ajoute un exercice pour voir l’aperçu.');return;}
  return previewProgram({name:'Fiche en cours',program:state.program,general:{note:$('general-note').value}},'Programme_exercices');
 }
 async function previewProgram(t,filename=t?.name){
@@ -140,12 +248,12 @@ async function previewProgram(t,filename=t?.name){
 }
 async function downloadTemplate(id,button){const t=state.templates.find(t=>t.id===id);if(!t||button.disabled)return;button.disabled=true;try{await window.KinePDF.exportPrescription(structuredClone(t.program),structuredClone(state.library),t.general?.note||'',{filename:t.name});announce('PDF téléchargé.');}catch(e){announce('Erreur PDF : '+e.message);}finally{button.disabled=false;}}
 async function blobData(blob){return await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob);});}
-async function exportBackup(){const copy=structuredClone(state);let embedded=0,missing=0;for(const ex of copy.library){for(const im of ex.images){if(im.src.startsWith('assets/')){try{const res=await fetch(im.src);if(!res.ok)throw Error('missing');im.src=await blobData(await res.blob());embedded++;}catch(err){missing++;}}}}if(missing){announce('Certaines images n’ont pas pu être ajoutées : sauvegarde annulée.');return;}const data={format:'KineFichesBackup',version:2,textParams:true,exportedAt:new Date().toISOString(),library:copy.library,program:copy.program,templates:copy.templates,definitions:copy.definitions,general:copy.general,editingId:copy.editingId};const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='KineFiches_sauvegarde_'+isoDate()+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);announce(`Sauvegarde exportée : ${copy.library.length} exercices, ${copy.templates.length} programmes.`);}
-async function importBackup(file){if(!file)return;try{if(file.size>120*1024*1024)throw Error('Le fichier est trop volumineux.');const d=JSON.parse(await file.text());if(d.format!=='KineFichesBackup'||![1,2].includes(d.version)||!Array.isArray(d.library)||d.library.length>500)throw Error('Format de sauvegarde invalide.');const next=normalize(d);if(next.library.length!==d.library.length)throw Error('Des exercices sont invalides.');if(new Set(next.library.map(x=>x.id)).size!==next.library.length)throw Error('Identifiants en double.');if(!confirm(`Importer ${next.library.length} exercices et ${next.templates.length} programmes ?\n\nLes données actuelles de cet appareil seront remplacées. Fais une sauvegarde avant si nécessaire.`))return;state=next;$('general-note').value=state.general.note;refresh();persist();view('library');announce('Sauvegarde importée.');}catch(e){announce('Import impossible : '+e.message);}finally{$('backup-file').value='';}}
-function onClick(e){const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.definitionAction){definitionAction(d.definitionAction,d.definitionId);return;}if(d.templateEdit){loadSaved(d.templateEdit,true);return;}if(d.templateDuplicate){duplicateSaved(d.templateDuplicate);return;}if(d.templatePreview){previewProgram(state.templates.find(t=>t.id===d.templatePreview));return;}if(d.templateShare){shareProgram(d.templateShare,b);return;}if(d.templatePdf){downloadTemplate(d.templatePdf,b);return;}if(d.nav){view(d.nav);return;}if(d.add){const ex=findExercise(d.add);if(!ex)return;if(state.program.length>=100){announce('Maximum 100 exercices par fiche.');return;}state.program.push(newItem(ex));renderProgram();persist();announce('Exercice ajouté.');return;}if(d.remove){state.program=state.program.filter(x=>x.id!==d.remove);renderProgram();persist();return;}if(d.move){const ix=state.program.findIndex(x=>x.id===d.item),jx=ix+(d.move==='up'?-1:1);if(ix>=0&&jx>=0&&jx<state.program.length){[state.program[ix],state.program[jx]]=[state.program[jx],state.program[ix]];renderProgram();persist();}return;}if(d.mode){const it=findItem(d.item);if(it){it.params.mode=d.mode;renderProgram();persist();}return;}if(d.edit){openExercise(d.edit);return;}if(d.delete){const ex=findExercise(d.delete);if(!ex||!confirm(`Supprimer « ${ex.name} » ?\nIl sera également retiré des fiches et programmes enregistrés.`))return;state.library=state.library.filter(x=>x.id!==ex.id);state.program=state.program.filter(x=>x.exerciseId!==ex.id);state.templates.forEach(t=>t.program=t.program.filter(x=>x.exerciseId!==ex.id));refresh();persist();announce('Exercice supprimé.');return;}if(d.stageDelete!==undefined){editStages.splice(Number(d.stageDelete),1);renderStages();return;}if(d.stageMove){const ix=Number(d.stageIndex),jx=ix+(d.stageMove==='up'?-1:1);if(jx>=0&&jx<editStages.length){[editStages[ix],editStages[jx]]=[editStages[jx],editStages[ix]];renderStages();}return;}if(d.templateLoad){loadSaved(d.templateLoad);return;}if(d.templateRename){const t=state.templates.find(x=>x.id===d.templateRename);if(!t)return;const name=prompt('Nouveau nom du programme :',t.name);if(name===null)return;if(!name.trim()){announce('Le nom ne peut pas être vide.');return;}t.name=name.trim().slice(0,90);renderEditing();renderTemplates();persist();return;}if(d.templateDelete){const t=state.templates.find(x=>x.id===d.templateDelete);if(!t||!confirm(`Supprimer le programme « ${t.name} » ?`))return;state.templates=state.templates.filter(x=>x.id!==t.id);if(state.editingId===t.id)state.editingId=null;renderEditing();renderTemplates();persist();return;}switch(d.action){case 'new-definition':openDefinition();break;case 'close-definition':$('definition-dialog').close();break;case 'close-copy':$('copy-dialog').close();break;case 'preview-current':previewCurrent();break;case 'close-preview':closePreview();break;case 'download-preview':if(previewResult)window.KinePDF.savePDF(previewResult.pdf,previewResult.name);break;case 'clear-program':if(state.program.length&&confirm('Vider la fiche en cours ?')){state.program=[];state.editingId=null;state.general.note='';$('general-note').value='';renderProgram();persist();}break;case 'print':printProgram();break;case 'share-pdf':shareProgram(null,b);break;case 'retry-share':sendPreparedShare();break;case 'download-share':if(preparedShare)window.KinePDF.savePDF(preparedShare.pdf,preparedShare.name);break;case 'close-share':$('share-dialog').close();preparedShare=null;break;case 'new-exercise':openExercise(null);break;case 'close-editor':$('editor-dialog').close();break;case 'save-template':openTemplateSave();break;case 'save-model':openTemplateSave('model');break;case 'save-changes':saveChanges();break;case 'close-template':$('template-dialog').close();break;case 'export-backup':exportBackup();break;case 'import-backup':$('backup-file').click();break;}}
+async function exportBackup(){const copy=structuredClone(state);let embedded=0,missing=0;for(const ex of copy.library){for(const im of ex.images){if(im.src.startsWith('assets/')){try{const res=await fetch(im.src);if(!res.ok)throw Error('missing');im.src=await blobData(await res.blob());embedded++;}catch(err){missing++;}}}}if(missing){announce('Certaines images n’ont pas pu être ajoutées : sauvegarde annulée.');return;}const data={format:'KineFichesBackup',version:3,circuits:true,textParams:true,exportedAt:new Date().toISOString(),library:copy.library,program:copy.program,templates:copy.templates,definitions:copy.definitions,general:copy.general,editingId:copy.editingId};const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='KineFiches_sauvegarde_'+isoDate()+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);announce(`Sauvegarde exportée : ${copy.library.length} exercices, ${copy.templates.length} programmes.`);}
+async function importBackup(file){if(!file)return;try{if(file.size>120*1024*1024)throw Error('Le fichier est trop volumineux.');const d=JSON.parse(await file.text());if(d.format!=='KineFichesBackup'||![1,2,3].includes(d.version)||!Array.isArray(d.library)||d.library.length>500)throw Error('Format de sauvegarde invalide.');const next=normalize(d);if(next.library.length!==d.library.length)throw Error('Des exercices sont invalides.');if(new Set(next.library.map(x=>x.id)).size!==next.library.length)throw Error('Identifiants en double.');if(!confirm(`Importer ${next.library.length} exercices et ${next.templates.length} programmes ?\n\nLes données actuelles de cet appareil seront remplacées. Fais une sauvegarde avant si nécessaire.`))return;state=next;$('general-note').value=state.general.note;refresh();persist();view('library');announce('Sauvegarde importée.');}catch(e){announce('Import impossible : '+e.message);}finally{$('backup-file').value='';}}
+function onClick(e){const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.definitionAction){definitionAction(d.definitionAction,d.definitionId);return;}if(d.templateEdit){loadSaved(d.templateEdit,true);return;}if(d.templateDuplicate){duplicateSaved(d.templateDuplicate);return;}if(d.templatePreview){previewProgram(state.templates.find(t=>t.id===d.templatePreview));return;}if(d.templateShare){shareProgram(d.templateShare,b);return;}if(d.templatePdf){downloadTemplate(d.templatePdf,b);return;}if(d.nav){view(d.nav);return;}if(builderClick(d))return;if(d.edit){openExercise(d.edit);return;}if(d.delete){const ex=findExercise(d.delete);if(!ex||!confirm(`Supprimer « ${ex.name} » ?\nIl sera également retiré des fiches et programmes enregistrés.`))return;state.library=state.library.filter(x=>x.id!==ex.id);state.program=withoutExercise(state.program,ex.id);state.templates.forEach(t=>t.program=withoutExercise(t.program,ex.id));refresh();persist();announce('Exercice supprimé.');return;}if(d.stageDelete!==undefined){editStages.splice(Number(d.stageDelete),1);renderStages();return;}if(d.stageMove){const ix=Number(d.stageIndex),jx=ix+(d.stageMove==='up'?-1:1);if(jx>=0&&jx<editStages.length){[editStages[ix],editStages[jx]]=[editStages[jx],editStages[ix]];renderStages();}return;}if(d.templateLoad){loadSaved(d.templateLoad);return;}if(d.templateRename){const t=state.templates.find(x=>x.id===d.templateRename);if(!t)return;const name=prompt('Nouveau nom du programme :',t.name);if(name===null)return;if(!name.trim()){announce('Le nom ne peut pas être vide.');return;}t.name=name.trim().slice(0,90);renderEditing();renderTemplates();persist();return;}if(d.templateDelete){const t=state.templates.find(x=>x.id===d.templateDelete);if(!t||!confirm(`Supprimer le programme « ${t.name} » ?`))return;state.templates=state.templates.filter(x=>x.id!==t.id);if(state.editingId===t.id)state.editingId=null;renderEditing();renderTemplates();persist();return;}switch(d.action){case 'new-definition':openDefinition();break;case 'close-definition':$('definition-dialog').close();break;case 'close-copy':$('copy-dialog').close();break;case 'preview-current':previewCurrent();break;case 'close-preview':closePreview();break;case 'download-preview':if(previewResult)window.KinePDF.savePDF(previewResult.pdf,previewResult.name);break;case 'clear-program':if(state.program.length&&confirm('Vider la fiche en cours ?')){state.program=[];state.editingId=null;state.general.note='';$('general-note').value='';renderProgram();persist();}break;case 'print':printProgram();break;case 'share-pdf':shareProgram(null,b);break;case 'retry-share':sendPreparedShare();break;case 'download-share':if(preparedShare)window.KinePDF.savePDF(preparedShare.pdf,preparedShare.name);break;case 'close-share':$('share-dialog').close();preparedShare=null;break;case 'new-exercise':openExercise(null);break;case 'close-editor':$('editor-dialog').close();break;case 'save-template':openTemplateSave();break;case 'save-model':openTemplateSave('model');break;case 'save-changes':saveChanges();break;case 'close-template':$('template-dialog').close();break;case 'export-backup':exportBackup();break;case 'import-backup':$('backup-file').click();break;}}
 function onInput(e){const target=e.target;if(target.id==='definition-search'){renderDefinitions();return;}if(target.id==='library-search'){renderLibrary();return;}if(target.id==='template-search'||target.id==='template-kind-filter'){renderTemplates();return;}if(target.dataset.param){const it=findItem(target.dataset.item);if(it){it.params[target.dataset.param]=target.value;persist();}return;}if(target.dataset.note){const it=findItem(target.dataset.note);if(it){it.notes=target.value;persist();}return;}if(target.dataset.stageLabel!==undefined){const im=editStages[Number(target.dataset.stageLabel)];if(im)im.label=target.value;return;}if(target.id==='exercise-search'||target.id==='category-filter'){renderCatalog();return;}if(target.id==='general-note'){state.general.note=target.value;persist();return;}}
 function updateOnline(){const cached=!!navigator.serviceWorker?.controller;$('connection-status').textContent=(navigator.onLine?'En ligne':'Hors ligne')+(cached?' · prêt hors ligne':' · cache à vérifier');$('status-dot').classList.toggle('no-offline',!cached);}
-async function init(){try{db=await openDB();const found=await dbGet();state=found&&Array.isArray(found.library)?normalize(found):DEFAULT_STATE();await dbPut();}catch(e){storageReady=false;announce('Stockage local indisponible. Pense à exporter une sauvegarde.');}
+async function init(){bindBuilder();try{db=await openDB();const found=await dbGet();state=found&&Array.isArray(found.library)?normalize(found):DEFAULT_STATE();await dbPut();}catch(e){storageReady=false;announce('Stockage local indisponible. Pense à exporter une sauvegarde.');}
  $('preview-dialog').addEventListener('cancel',e=>{e.preventDefault();closePreview();});$('preview-dialog').addEventListener('click',e=>{if(e.target===$('preview-dialog'))closePreview();});$('general-note').value=state.general.note||'';document.addEventListener('click',onClick);document.addEventListener('input',onInput);$('category-filter').addEventListener('change',renderCatalog);$('template-kind-filter').addEventListener('change',renderTemplates);$('exercise-editor').addEventListener('submit',saveExercise);$('template-form').addEventListener('submit',saveTemplate);$('definition-form').addEventListener('submit',saveDefinition);
  $('edit-image-input').addEventListener('change',async e=>{const files=[...e.target.files].slice(0,20);if(editStages.length+files.length>20){announce('20 images maximum par exercice.');e.target.value='';return;}for(const f of files){try{editStages.push({src:await resizeImage(f),label:'Étape '+(editStages.length+1)});}catch(err){announce(err.message);}}renderStages();e.target.value='';});$('backup-file').addEventListener('change',e=>importBackup(e.target.files[0]));for(const id of ['editor-dialog','template-dialog','definition-dialog','copy-dialog'])$(id).addEventListener('click',e=>{if(e.target===$(id))$(id).close();});window.addEventListener('online',updateOnline);window.addEventListener('offline',updateOnline);refresh();saved(storageReady?'Enregistré sur cet appareil':'Stockage indisponible');updateOnline();if('serviceWorker' in navigator&&location.protocol.startsWith('http')){try{await navigator.serviceWorker.register('./service-worker.js');await navigator.serviceWorker.ready;updateOnline();}catch(e){console.warn('Mode hors ligne non initialisé',e);}}}
 window.addEventListener('DOMContentLoaded',init);
@@ -177,7 +285,7 @@ async function shareProgram(id,button){
  const t=id?state.templates.find(t=>t.id===id):null;
  if(id&&!t)return;
  const program=structuredClone(t?t.program:state.program);
- if(!program.length){announce('Ajoute au moins un exercice avant de partager le PDF.');return;}
+ if(!exercises(program).length){announce('Ajoute au moins un exercice avant de partager le PDF.');return;}
  const library=structuredClone(state.library),note=t?(t.general?.note||''):$('general-note').value;
  shareProgram.busy=true;const label=button.textContent;button.disabled=true;button.textContent='Préparation du PDF…';
  try{
