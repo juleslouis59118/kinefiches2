@@ -1,6 +1,6 @@
-const CACHE_NAME = 'kinefiches-v9.5-20261226';
+const CACHE_NAME = 'kinefiches-v9.6-20261226';
 const APP_SHELL = [
-  './', './index.html', './styles.css', './pdf-export.js', './app.js', './manifest.webmanifest',
+  './', './index.html', './styles.css?v=96', './pdf-export.js', './app.js?v=96', './manifest.webmanifest',
   './assets/icon.svg','./assets/icon-192.png','./assets/icon-512.png','./assets/icon-apple.png',
   './assets/rowing_a.jpg','./assets/rowing_b.jpg',
   './assets/curl_a.jpg','./assets/curl_b.jpg',
@@ -10,7 +10,7 @@ const APP_SHELL = [
   './assets/press_a.jpg','./assets/press_b.jpg'
 ];
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL.map(url=>new Request(new URL(url,self.location.href),{cache:'reload'})))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('kinefiches-') && k !== CACHE_NAME).map(k => caches.delete(k)))).then(() => self.clients.claim()));
